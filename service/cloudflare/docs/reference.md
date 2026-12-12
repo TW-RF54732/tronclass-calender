@@ -2,7 +2,7 @@
 
 [返回使用與部署說明](../README.md)
 
-服務的原始碼、靜態網頁、設定、fixture 和測試位於 `service/`。上游流程參考 [研究腳本](../../analyze/elcassa/scripts/mobile-course-data.js)，連結與 HTML 白名單參考 [Bookmarklet](../../bookmarklet/src/bookmarklet.js)。
+服務的原始碼、靜態網頁、設定、fixture 和測試位於 `service/cloudflare/`。上游流程參考 [研究腳本](../../../analyze/elcassa/scripts/mobile-course-data.js)，連結與 HTML 白名單參考 [Bookmarklet](../../../bookmarklet/src/bookmarklet.js)。
 
 ## 同步與故障判讀
 

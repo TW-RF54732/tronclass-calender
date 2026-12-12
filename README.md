@@ -18,17 +18,17 @@
 
 ## Service：個人行事曆訂閱服務
 
-如果希望把活動訂閱到手機行事曆，可以自行部署 `service/` 的 Cloudflare Worker。服務預設每 30 分鐘同步最新學年度的課程活動與測驗，提供活動網頁及 ICS 訂閱網址。
+如果希望把活動訂閱到手機行事曆，可以自行部署 `service/cloudflare/` 的 Cloudflare Worker。服務預設每 30 分鐘同步最新學年度的課程活動與測驗，提供活動網頁及 ICS 訂閱網址。
 
 需要自己的 Cloudflare 帳號，並手動設定 TronClass Session、使用者 ID、網頁登入密鑰與訂閱 token。Session 過期後需要更新；手機行事曆的更新頻率由訂閱 App 決定。
 
-[Service 使用與部署說明](service/README.md)
+[Service 使用與部署說明](service/cloudflare/README.md)
 
 ## 開發與研究
 
 - [Bookmarklet 建置與發布](bookmarklet/docs/development.md)：原始碼、安裝頁建置與 GitHub Pages 發布。
-- [Service 開發與驗證](service/README.md#本機開發)：本機環境及測試。
-- [Service 技術參考](service/docs/reference.md)：同步機制、行事曆規則與 HTTP 介面。
+- [Service 開發與驗證](service/cloudflare/README.md#本機開發)：本機環境及測試。
+- [Service 技術參考](service/cloudflare/docs/reference.md)：同步機制、行事曆規則與 HTTP 介面。
 - [API 研究導覽](analyze/README.md)：桌面與手機 API 的分析筆記、示範腳本及比較工具。
 
 Bookmarklet 使用 `bookmarklet-v*` tag 發布安裝網站；Service 使用 `service-v*` tag 通過測試後部署 Cloudflare。各自的設定與發布步驟見上方文件。

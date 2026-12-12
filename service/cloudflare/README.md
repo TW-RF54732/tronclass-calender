@@ -2,7 +2,7 @@
 
 單帳號、自行部署的 TypeScript Cloudflare Worker。定期用手機 API 同步最新學年度課程，提供手機活動網頁及 ICS 訂閱。登入及 Session 更新由使用者手動處理；部署可使用本機指令或 GitHub Actions；沒有自動登入、歷史學年封存、預設提醒或依完成狀態隱藏活動。
 
-適合需要手機行事曆訂閱、願意自行管理 Cloudflare 與 TronClass Session 的使用者。若只想在 TronClass 網頁查看活動，建議先使用 [Bookmarklet](../bookmarklet/README.md)。
+適合需要手機行事曆訂閱、願意自行管理 Cloudflare 與 TronClass Session 的使用者。若只想在 TronClass 網頁查看活動，建議先使用 [Bookmarklet](../../bookmarklet/README.md)。
 
 - [網頁與訂閱](#網頁與訂閱)
 - [Secrets 與手動部署](#secrets-與手動部署)
@@ -37,7 +37,7 @@
 先安裝 Node.js 與 npm，在專案根目錄執行：
 
 ```sh
-cd service
+cd service/cloudflare
 npm ci
 npx wrangler login
 # 先建立 Worker 名稱及 SQLite Durable Object migration
@@ -84,7 +84,7 @@ git push origin service-v1.0.0
 需要 Node.js 22.12 以上（建議 Node.js 24 LTS）及 npm。
 
 ```sh
-cd service
+cd service/cloudflare
 npm ci
 cp .dev.vars.example .dev.vars
 # 在 .dev.vars 手動填入四個值；不要提交此檔案。

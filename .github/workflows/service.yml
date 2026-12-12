@@ -17,14 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: service
+        working-directory: service/cloudflare
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: service/package-lock.json
+          cache-dependency-path: service/cloudflare/package-lock.json
       - run: npm ci
       - run: npm run check
       - run: npm test
@@ -38,14 +38,14 @@ jobs:
     environment: cloudflare-production
     defaults:
       run:
-        working-directory: service
+        working-directory: service/cloudflare
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: service/package-lock.json
+          cache-dependency-path: service/cloudflare/package-lock.json
       - run: npm ci
       - name: Check deployment credentials
         env:
