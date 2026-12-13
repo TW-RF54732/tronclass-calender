@@ -1,0 +1,14 @@
+{
+    "settings":{
+        "cookies":{
+            "TRONCLASS_SESSION_ID":"",
+            "TRONCLASS_USER_ID":""
+        },
+        "WEB_ACCESS_KEY":""
+
+    },
+    "apis":{
+        "fetch_class":"",
+        "fetch":""
+    }
+}
