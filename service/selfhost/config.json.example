@@ -8,7 +8,9 @@
 
     },
     "apis":{
-        "fetch_class":"",
-        "fetch":""
+        "base_url":"https://eclass.yuntech.edu.tw",
+        "courses":"/api/users/{user_id}/courses",
+        "activities":"/api/courses/{course_id}/activities",
+        "exam_list":"/api/courses/{course_id}/exam-list"
     }
 }
