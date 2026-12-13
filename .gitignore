@@ -25,3 +25,5 @@ node_modules/
 # 歸檔後的本機擷取與報告
 /analyze/elcassa/captures/**
 /analyze/elcassa/reports/**
+
+target
