@@ -4,7 +4,8 @@
             "TRONCLASS_SESSION_ID":"",
             "TRONCLASS_USER_ID":""
         },
-        "WEB_ACCESS_KEY":""
+        "WEB_ACCESS_KEY":"",
+        "fetch_interval":30
 
     },
     "apis":{
