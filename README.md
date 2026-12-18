@@ -26,6 +26,7 @@
 
 ## 開發與研究
 
+- [技術文檔索引](docs/README.md)：上游 API、資料庫、ICS 與網頁資料格式。
 - [Bookmarklet 建置與發布](bookmarklet/docs/development.md)：原始碼、安裝頁建置與 GitHub Pages 發布。
 - [Service 開發與驗證](service/cloudflare/README.md#本機開發)：本機環境及測試。
 - [Service 技術參考](service/cloudflare/docs/reference.md)：同步機制、行事曆規則與 HTTP 介面。
