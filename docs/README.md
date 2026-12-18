@@ -6,7 +6,8 @@
 
 | 文件 | 內容 |
 | --- | --- |
-| [api.md](api.md) | 上游 TronClass API：端點、請求格式、回應格式、抓取流程與正規化規則 |
+| [api.md](api.md) | 上游 TronClass API 總覽：功能一覽、認證、資料流，連到規格、腳本與實驗紀錄 |
+| [apis/](apis/README.md) | 每支 API 的規格：輸入、輸出、本專案用到的欄位、詳細說明 |
 | [database.md](database.md) | Service 的 SQLite（Durable Object）資料表與 JSON 欄位格式 |
 | [ics.md](ics.md) | ICS 輸出格式：事件規則、UID、時間換算、範例 |
 | [web.md](web.md) | 網頁資料：Service 的 HTTP 介面、回應格式，以及 Bookmarklet 的資料來源 |
