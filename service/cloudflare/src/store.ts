@@ -14,11 +14,16 @@ export class CalendarStore extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS staging (source TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(source,id));
       CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS activities (source TEXT NOT NULL, id INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY(source,id));
-      CREATE TABLE IF NOT EXISTS events (uid TEXT PRIMARY KEY, json TEXT NOT NULL, active INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS sources (key TEXT PRIMARY KEY, json TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS events (uid TEXT PRIMARY KEY, json TEXT NOT NULL, active INTEGER NOT NULL);`);
     // Upgrade published events from saved activities even if the upstream
     // session is expired. Do not change source freshness or start a sync job.
     ctx.storage.transactionSync(() => {
+      // Source freshness lives in one meta row: updatedAt changes on every
+      // publish, so one row per source would rewrite every row each sync.
+      if (this.read("sources") === null) {
+        this.write("sources", this.read<SourceStatus[]>("sourceHistory") ?? []);
+        sql.exec("DROP TABLE IF EXISTS sources; DELETE FROM meta WHERE key='sourceHistory';");
+      }
       if (this.read<number>("calendarFormatVersion") !== 5) {
         for (const row of sql.exec<{ source: string; id: number; json: string }>("SELECT source,id,json FROM activities").toArray()) {
           const activity: Activity = JSON.parse(row.json);
@@ -37,7 +42,18 @@ export class CalendarStore extends DurableObject<Env> {
   private write(key: string, value: unknown): void {
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta VALUES (?,?)", key, JSON.stringify(value));
   }
-  private rows<T>(table: "courses" | "activities" | "events" | "sources", active = false): T[] {
+  /** Write only when the stored JSON differs; unchanged rows cost no row writes. */
+  private writeIfChanged(key: string, value: unknown): void {
+    const json = JSON.stringify(value);
+    const row = this.ctx.storage.sql.exec<{ json: string }>("SELECT json FROM meta WHERE key=?", key).toArray()[0];
+    if (row?.json !== json) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta VALUES (?,?)", key, json);
+  }
+  private sources(): SourceStatus[] { return this.read<SourceStatus[]>("sources") ?? []; }
+  /** Staged items of one task, one row per fetched page, in page order. */
+  private staged(source: string): Record<string, unknown>[] {
+    return this.ctx.storage.sql.exec<{ json: string }>("SELECT json FROM staging WHERE source=? ORDER BY id", source).toArray().flatMap(row => JSON.parse(row.json));
+  }
+  private rows<T>(table: "courses" | "activities" | "events", active = false): T[] {
     return this.ctx.storage.sql.exec<{ json: string }>(`SELECT json FROM ${table}${active ? " WHERE active=1" : ""} ORDER BY 1`).toArray().map(row => JSON.parse(row.json));
   }
   private status(): Status { return this.read<Status>("status") ?? initialStatus(); }
@@ -75,7 +91,7 @@ export class CalendarStore extends DurableObject<Env> {
     if (url.pathname === "/status") {
       const tasks = this.ctx.storage.sql.exec<{ total: number; done: number; failed: number }>("SELECT COUNT(*) total, COALESCE(SUM(done),0) done, COALESCE(SUM(error IS NOT NULL),0) failed FROM tasks").one();
       const status = this.status();
-      return Response.json({ ...status, sources: this.rows<SourceStatus>("sources"), warnings: this.read("warnings") ?? [], job: this.job(), progress: tasks, intervalMinutes: intervalMinutes(this.env.POLL_INTERVAL_MINUTES),
+      return Response.json({ ...status, sources: this.sources(), warnings: this.read("warnings") ?? [], job: this.job(), progress: tasks, intervalMinutes: intervalMinutes(this.env.POLL_INTERVAL_MINUTES),
         stale: !status.publishedAt || Date.now() - Date.parse(status.publishedAt) > intervalMinutes(this.env.POLL_INTERVAL_MINUTES) * 120_000 });
     }
     if (url.pathname === "/activities") {
@@ -121,9 +137,10 @@ export class CalendarStore extends DurableObject<Env> {
             const status = this.status();
             this.write("status", { ...status, lastError: error.message });
             const key = error.auth ? "authentication" : "courses";
-            const previous = this.rows<SourceStatus>("sources").find(source => source.key === key);
+            const sources = this.sources();
+            const previous = sources.find(source => source.key === key);
             const source: SourceStatus = { key, source: "courses", updatedAt: previous?.updatedAt ?? null, error: error.message };
-            this.ctx.storage.sql.exec("INSERT OR REPLACE INTO sources VALUES (?,?)", key, JSON.stringify(source));
+            this.write("sources", [...sources.filter(s => s.key !== key), source]);
             this.ctx.storage.sql.exec("DELETE FROM meta WHERE key='job'; DELETE FROM tasks; DELETE FROM staging;");
           } else {
             this.ctx.storage.sql.exec("UPDATE tasks SET done=1,error=? WHERE key=?", error.message, task.key);
@@ -134,12 +151,10 @@ export class CalendarStore extends DurableObject<Env> {
         continue;
       }
       this.ctx.storage.transactionSync(() => {
-        for (const item of page.items) {
-          // Select the latest year before deduplicating course IDs. An older
-          // duplicate on a later page must not overwrite the latest-year course.
-          const key = task.source === "courses" ? `${item.academic_year_id}:${item.id}` : String(item.id);
-          this.ctx.storage.sql.exec("INSERT OR REPLACE INTO staging VALUES (?,?,?)", task.key, key, JSON.stringify(item));
-        }
+        // One staging row per page instead of per item. Deduplication happens
+        // at publish: latestCourses selects the latest year before deduplicating
+        // course IDs, and activities are keyed by ID (later pages win).
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO staging VALUES (?,?,?)", task.key, String(task.page).padStart(6, "0"), JSON.stringify(page.items));
         job.requests++;
         this.write("job", job);
         if (task.page < page.pages) {
@@ -148,8 +163,7 @@ export class CalendarStore extends DurableObject<Env> {
         } else {
           this.ctx.storage.sql.exec("UPDATE tasks SET done=1 WHERE key=?", task.key);
           if (task.source === "courses") {
-            const all = this.ctx.storage.sql.exec<{ json: string }>("SELECT json FROM staging WHERE source='courses'").toArray().map(row => JSON.parse(row.json));
-            for (const course of latestCourses(all)) {
+            for (const course of latestCourses(this.staged("courses"))) {
               for (const source of ["activities", "exam-list"] as const) {
                 const next: Task = { key: `${course.id}:${source}`, source, course, page: 1 };
                 this.ctx.storage.sql.exec("INSERT INTO tasks (key,json) VALUES (?,?)", next.key, JSON.stringify(next));
@@ -170,52 +184,69 @@ export class CalendarStore extends DurableObject<Env> {
     // Replayed alarms either resume a persisted cursor or see no active job.
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const courses = latestCourses(sql.exec<{ json: string }>("SELECT json FROM staging WHERE source='courses'").toArray().map(row => JSON.parse(row.json)));
+      // Every table is diffed against what is stored: only inserted, changed
+      // or removed rows are written, so a sync with no upstream changes writes
+      // almost nothing besides status/job bookkeeping.
+      const courses = latestCourses(this.staged("courses"));
       const keys = new Set(courses.flatMap(c => [`${c.id}:activities`, `${c.id}:exam-list`]));
       for (const row of sql.exec<{ source: string }>("SELECT DISTINCT source FROM activities").toArray()) {
         if (!keys.has(row.source)) sql.exec("DELETE FROM activities WHERE source=?", row.source);
       }
-      sql.exec("DELETE FROM courses; DELETE FROM sources;");
-      for (const course of courses) sql.exec("INSERT INTO courses VALUES (?,?)", course.id, JSON.stringify(course));
-      const oldSources = this.read<SourceStatus[]>("sourceHistory") ?? [];
+      const storedCourses = new Map(sql.exec<{ id: number; json: string }>("SELECT id,json FROM courses").toArray().map(r => [r.id, r.json]));
+      for (const course of courses) {
+        const json = JSON.stringify(course);
+        if (storedCourses.get(course.id) !== json) sql.exec("INSERT OR REPLACE INTO courses VALUES (?,?)", course.id, json);
+        storedCourses.delete(course.id);
+      }
+      for (const id of storedCourses.keys()) sql.exec("DELETE FROM courses WHERE id=?", id);
+      const oldSources = this.sources();
       const sources: SourceStatus[] = [{ key: "courses", source: "courses", updatedAt: now, error: null }];
-      for (const row of sql.exec<TaskRow>("SELECT * FROM tasks WHERE key <> 'courses'").toArray()) {
+      for (const row of sql.exec<TaskRow>("SELECT * FROM tasks WHERE key <> 'courses' ORDER BY key").toArray()) {
         const task: Task = JSON.parse(row.json);
         const course = task.course!;
         if (!row.error) {
-          sql.exec("DELETE FROM activities WHERE source=?", task.key);
-          for (const raw of sql.exec<{ json: string }>("SELECT json FROM staging WHERE source=?", task.key).toArray()) {
-            const activity = normalize(JSON.parse(raw.json), course, task.source as Activity["source"]);
-            sql.exec("INSERT INTO activities VALUES (?,?,?)", task.key, activity.id, JSON.stringify(activity));
+          const stored = new Map(sql.exec<{ id: number; json: string }>("SELECT id,json FROM activities WHERE source=?", task.key).toArray().map(r => [r.id, r.json]));
+          const fresh = new Map<number, string>();
+          for (const raw of this.staged(task.key)) {
+            const activity = normalize(raw, course, task.source as Activity["source"]);
+            fresh.set(activity.id, JSON.stringify(activity));
           }
+          for (const [id, json] of fresh) if (stored.get(id) !== json) sql.exec("INSERT OR REPLACE INTO activities VALUES (?,?,?)", task.key, id, json);
+          for (const id of stored.keys()) if (!fresh.has(id)) sql.exec("DELETE FROM activities WHERE source=? AND id=?", task.key, id);
         }
         sources.push({ key: task.key, course_id: course.id, course_name: course.name, source: task.source,
           updatedAt: row.error ? oldSources.find(s => s.key === task.key)?.updatedAt ?? null : now, error: row.error });
       }
       this.rebuildEvents(now);
-      for (const source of sources) sql.exec("INSERT INTO sources VALUES (?,?)", source.key, JSON.stringify(source));
+      this.write("sources", sources);
       const partial = sources.some(s => s.error);
       this.write("status", { ...this.status(), publishedAt: now, lastCompleteSuccess: partial ? this.status().lastCompleteSuccess : now, lastError: partial ? "部分來源失敗，保留該來源先前資料。" : null });
-      this.write("sourceHistory", sources);
       sql.exec("DELETE FROM meta WHERE key='job'; DELETE FROM tasks; DELETE FROM staging;");
     });
   }
   private rebuildEvents(now: string): void {
     const sql = this.ctx.storage.sql;
-    const previous = new Map(this.rows<CalendarEvent>("events").map(e => [e.uid, e]));
-    sql.exec("UPDATE events SET active=0");
+    const previous = new Map(sql.exec<{ json: string; active: number }>("SELECT json,active FROM events").toArray()
+      .map(row => { const event: CalendarEvent = JSON.parse(row.json); return [event.uid, { event, active: row.active === 1 }] as const; }));
+    const seen = new Set<string>();
     const warnings: { activity: string; messages: string[] }[] = [];
     for (const activity of this.rows<Activity>("activities")) {
       const result = eventsForActivity(activity);
       if (result.warnings.length) warnings.push({ activity: `${activity.course_id}:${activity.source}:${activity.id}`, messages: result.warnings });
       for (const event of result.events) {
+        seen.add(event.uid);
         const old = previous.get(event.uid);
-        const changed = !old || eventContent(old) !== eventContent(event);
-        event.sequence = old ? old.sequence + (changed ? 1 : 0) : 0;
-        event.modified = !old || changed ? now : old.modified;
+        const changed = !old || eventContent(old.event) !== eventContent(event);
+        // Unchanged and still published: skip the write entirely.
+        if (!changed && old.active) continue;
+        event.sequence = old ? old.event.sequence + (changed ? 1 : 0) : 0;
+        event.modified = changed ? now : old!.event.modified;
         sql.exec("INSERT OR REPLACE INTO events VALUES (?,?,1)", event.uid, JSON.stringify(event));
       }
     }
-    this.write("warnings", warnings);
+    // Only events that disappeared are unpublished; inactive rows keep their
+    // sequence so a returning event continues from it.
+    for (const [uid, { active }] of previous) if (active && !seen.has(uid)) sql.exec("UPDATE events SET active=0 WHERE uid=?", uid);
+    this.writeIfChanged("warnings", warnings);
   }
 }
